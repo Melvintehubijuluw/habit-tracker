@@ -37,13 +37,31 @@ De habits worden op het apparaat zelf bewaard (localStorage) en, na inloggen met
 
 De habits staan altijd op het apparaat zelf (localStorage), zodat de app offline werkt. Met een Firebase-project en inloggen met Google worden ze daarnaast in Firestore bewaard en gesynchroniseerd tussen telefoon, tablet en desktop. Per habit wint de nieuwste versie; een verwijderde habit komt niet terug van een ander apparaat. Zonder config (`firebaseConfig = null`) werkt de app alleen lokaal.
 
-Eenmalig instellen (gratis Spark-abonnement):
+Eenmalig instellen (gratis Spark-abonnement). Menu-namen volgens de Firebase-documentatie van december 2026; de console verandert regelmatig, dus een knop kan net anders heten.
 
-1. Ga naar console.firebase.google.com → **Create a project** (Google Analytics mag uit).
-2. **Build → Authentication → Get started → Sign-in method → Google** → inschakelen en opslaan.
-3. **Build → Firestore Database → Create database**: kies een Europese locatie (bijvoorbeeld `eur3`) en start in **production mode**. Plak daarna bij **Rules** de inhoud van `firestore.rules` en klik op **Publish**.
-4. **Project settings (tandwiel) → General → Your apps → Web (`</>`)**: registreer een app (zonder Firebase Hosting) en kopieer het `firebaseConfig`-object naar `public/firebase-config.js`.
-5. **Authentication → Settings → Authorized domains**: voeg het Netlify-adres toe (bijvoorbeeld `melvin-habits.netlify.app`). `localhost` staat er al.
+1. **Project aanmaken**
+   - Ga naar console.firebase.google.com en klik op de knop om een nieuw project te maken (in de documentatie "Add project").
+   - Vul een projectnaam in. Het project-ID wordt automatisch gemaakt en kan later niet meer veranderen.
+   - Accepteer zo nodig de voorwaarden en klik op **Continue**.
+   - **Gemini in Firebase** en **Google Analytics** zijn optioneel: die mogen allebei uit.
+   - Klik op **Create project**.
+2. **Web-app registreren en config kopiëren**
+   - Klik op de projectoverzichtpagina op het **Web**-icoon (`</>`). Staat er al een app, klik dan eerst op **Add app**.
+   - Vul een bijnaam in (bijvoorbeeld "Habit tracker") en klik op **Register app**. Firebase Hosting is niet nodig.
+   - Kopieer uit het codevoorbeeld alleen het object `firebaseConfig = { ... }` naar `public/firebase-config.js`. Later vind je het terug onder **Project settings** (tandwiel) bij je web-app.
+3. **Inloggen met Google aanzetten**
+   - Linkermenu: **Security → Authentication** (vroeger: Build → Authentication). Klik op **Get started** als je Authentication voor het eerst opent.
+   - Tab **Sign-in method** → **Google** → inschakelen, kies je e-mailadres als supportadres en klik op **Save**.
+4. **Database maken**
+   - Linkermenu: **Databases & Storage → Firestore** (vroeger: Build → Firestore Database) → **Create database**.
+   - Vraagt de console om een editie, kies dan **Standard edition**.
+   - Kies een Europese locatie, bijvoorbeeld `europe-west4` (Nederland) of `eur3`. Dit kan later niet meer veranderen.
+   - Kies **Production mode** (niet Test mode: dan kan iedereen je data lezen) en klik op **Create**.
+   - Open de tab **Rules**, vervang de inhoud door die van `firestore.rules` en klik op **Publish**.
+5. **Netlify-adres toestaan**
+   - **Security → Authentication** → tab **Settings** → **Authorized domains** → **Add domain**: vul je Netlify-adres in (bijvoorbeeld `melvin-habits.netlify.app`). `localhost` staat er al.
+
+De app logt in met een pop-upvenster (`signInWithPopup`). Dat is de aanbevolen manier voor apps die niet op Firebase Hosting staan, zoals deze op Netlify.
 
 Daarna verschijnt in het overzicht de knop "Sign in with Google to sync". Log op elk apparaat in met hetzelfde Google-account. De habits die al op een apparaat stonden, gaan bij de eerste keer inloggen mee naar de cloud.
 
