@@ -1,0 +1,5 @@
+node_modules/
+.netlify/
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

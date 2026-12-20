@@ -1,0 +1,11 @@
+{
+  "name": "habit-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Eigen habit tracker als PWA",
+  "scripts": {
+    "start": "node dev-server.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  }
+}
