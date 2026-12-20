@@ -40,11 +40,11 @@ De habits staan altijd op het apparaat zelf (localStorage), zodat de app offline
 Eenmalig instellen (gratis Spark-abonnement). Menu-namen volgens de Firebase-documentatie van december 2026; de console verandert regelmatig, dus een knop kan net anders heten.
 
 1. **Project aanmaken**
-   - Ga naar console.firebase.google.com en klik op de knop om een nieuw project te maken (in de documentatie "Add project").
-   - Vul een projectnaam in. Het project-ID wordt automatisch gemaakt en kan later niet meer veranderen.
-   - Accepteer zo nodig de voorwaarden en klik op **Continue**.
+   - Ga naar console.firebase.google.com. Op het welkomstscherm ("Welcome to Firebase!") klik je onder **Get started** op de kaart **Get started by setting up a Firebase project**. De voorbeeld-apps rechts (trip planner, barista) en het demoproject heb je niet nodig.
+   - Vul een projectnaam in, bijvoorbeeld `habit-tracker`. Het project-ID wordt automatisch gemaakt en kan later niet meer veranderen.
+   - Accepteer zo nodig de voorwaarden en ga verder.
    - **Gemini in Firebase** en **Google Analytics** zijn optioneel: die mogen allebei uit.
-   - Klik op **Create project**.
+   - Rond af met **Create project** en wacht tot het project klaar is.
 2. **Web-app registreren en config kopiëren**
    - Klik op de projectoverzichtpagina op het **Web**-icoon (`</>`). Staat er al een app, klik dan eerst op **Add app**.
    - Vul een bijnaam in (bijvoorbeeld "Habit tracker") en klik op **Register app**. Firebase Hosting is niet nodig.
