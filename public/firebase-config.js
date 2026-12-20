@@ -3,14 +3,11 @@
 // (firestore.rules) en de toegestane domeinen bij Authentication.
 //
 // Laat dit op null staan om zonder synchronisatie te werken: de habits blijven dan alleen op het apparaat.
-export const firebaseConfig = null;
-
-// Voorbeeld:
-// export const firebaseConfig = {
-//   apiKey: '...',
-//   authDomain: 'jouw-project.firebaseapp.com',
-//   projectId: 'jouw-project',
-//   storageBucket: 'jouw-project.firebasestorage.app',
-//   messagingSenderId: '...',
-//   appId: '...',
-// };
+export const firebaseConfig = {
+  apiKey: 'AIzaSyAhXOlSulAnPn57vqLVhH1rzjKD310kPSs',
+  authDomain: 'habit-tracker-b6958.firebaseapp.com',
+  projectId: 'habit-tracker-b6958',
+  storageBucket: 'habit-tracker-b6958.firebasestorage.app',
+  messagingSenderId: '356835379307',
+  appId: '1:356835379307:web:8ea5b773004931ba13492e',
+};
