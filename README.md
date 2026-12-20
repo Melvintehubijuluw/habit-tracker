@@ -28,6 +28,8 @@ Open daarna http://localhost:5173/. Geen dependencies nodig, alleen Node.
 ## Opbouw
 
 - `public/`: de app zelf (`index.html`, `styles.css`, `app.js`, manifest, service worker, iconen).
+- `worker/`: Cloudflare Worker die de reminders verstuurt (zie "Reminders").
+- `tests/`: tests (`npm test`).
 - `dev-server.mjs`: klein lokaal servertje voor `public/`.
 - `scripts/make-icons.mjs`: tekent de app-iconen (`npm run icons`).
 
@@ -66,19 +68,69 @@ Eenmalig instellen (gratis Spark-abonnement). Menu-namen volgens de Firebase-doc
          match /users/{uid}/habits/{habitId} {
            allow read, write: if request.auth != null && request.auth.uid == uid;
          }
+         match /users/{uid}/devices/{deviceId} {
+           allow read, write: if request.auth != null && request.auth.uid == uid;
+         }
+         match /reminders/{reminderId} {
+           allow read, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+           allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+           allow update: if request.auth != null && resource.data.uid == request.auth.uid
+             && request.resource.data.uid == request.auth.uid;
+         }
        }
      }
      ```
 
-     Klik daarna op **Publish**. Deze regels betekenen: alleen wie is ingelogd mag habits lezen en schrijven, en alleen die van zichzelf.
+     Klik daarna op **Publish**. Deze regels betekenen: alleen wie is ingelogd mag gegevens lezen en schrijven (habits, reminders en de apparaten die meldingen krijgen), en alleen die van zichzelf.
 5. **Netlify-adres toestaan**
-   - **Security → Authentication** → tab **Settings** → **Authorized domains** → **Add domain**: vul je Netlify-adres in (bijvoorbeeld `melvin-habits.netlify.app`). `localhost` staat er al.
+   - **Security → Authentication** → tab **Settings** → **Authorized domains** → **Add domain**: vul het adres van de site in: `melvin-habit-tracker.netlify.app` (precies zo, zonder `https://`). `localhost` staat er al. Staat hier een verkeerd adres, dan opent het inlogvenster heel even en sluit het meteen weer.
 
 De app logt in met een pop-upvenster (`signInWithPopup`). Dat is de aanbevolen manier voor apps die niet op Firebase Hosting staan, zoals deze op Netlify.
 
 Daarna verschijnt in het overzicht de knop "Sign in with Google to sync". Log op elk apparaat in met hetzelfde Google-account. De habits die al op een apparaat stonden, gaan bij de eerste keer inloggen mee naar de cloud.
 
 Opbouw: `public/sync.js` (inloggen en Firestore), `public/merge.js` (samenvoegen, getest met `npm test`). In Firestore: `users/{uid}/habits/{habitId}` met `updatedAt`, `deleted` en `data` (de habit als JSON).
+
+## Reminders (push-notificaties)
+
+Per habit stel je reminders in (onderaan de habitpagina, **+ Add reminder**): een eigen bericht, een tijd en een herhaling:
+
+- **Daily**: elke dag;
+- **Weekly**: op gekozen weekdagen (bijvoorbeeld ma en di);
+- **Monthly**: op gekozen dagen van de maand (bijvoorbeeld de 10e, 20e en 30e; in kortere maanden valt de 29e/30e/31e op de laatste dag);
+- **Every few weeks**: elke N weken op gekozen weekdagen, vanaf een startweek (bijvoorbeeld elke 4 weken op maandag).
+
+Reminders zijn er alleen na inloggen met Google; ze staan in Firestore. Een **Cloudflare Worker** (`worker/`, gratis abonnement) kijkt elke minuut welke reminders aan de beurt zijn en stuurt ze als push-melding naar elk apparaat waarop je **Turn on notifications on this device** hebt gekozen. Tik je op de melding, dan opent de habit.
+
+- Android (Chrome) en desktop (Chrome, Edge): werkt ook als de app dicht is.
+- iPhone/iPad: alleen als de app op het beginscherm staat (iOS 16.4 of nieuwer); zet meldingen aan vanuit die app.
+
+### Eenmalig instellen
+
+1. **Firestore-regels bijwerken**: plak de regels uit stap 4 hierboven (of uit `firestore.rules`) opnieuw in Firestore → **Rules** en klik op **Publish**. Er zijn regels voor reminders en apparaten bijgekomen.
+2. **Service-account-sleutel downloaden**: Firebase-console → **Project settings** (tandwiel) → tab **Service accounts** → **Generate new private key** → **Generate key**. Je krijgt een `.json`-bestand. **Dit is een geheime sleutel**: zet hem niet in deze map of in GitHub en deel hem met niemand. Hij gaat alleen als geheim naar Cloudflare.
+3. **Cloudflare-account**: maak een account aan op dash.cloudflare.com en kies het gratis abonnement (Free).
+4. **Worker installeren en inloggen** (in PowerShell, in de map van dit project):
+
+   ```powershell
+   cd worker
+   npm install
+   npx wrangler login
+   ```
+
+   `wrangler login` opent de browser: log in bij Cloudflare en klik op **Allow**.
+5. **Setup draaien**, met het pad naar de sleutel uit stap 2:
+
+   ```powershell
+   node setup.mjs "C:\Users\<jij>\Downloads\<project>-firebase-adminsdk-xxxxx.json"
+   ```
+
+   Het script maakt een sleutelpaar voor pushberichten (VAPID), zet de Worker online, bewaart de service-account-sleutel en de geheime VAPID-sleutel als geheimen bij Cloudflare, en schrijft de publieke VAPID-sleutel in `public/push-config.js` en `worker/wrangler.toml`.
+6. **De publieke sleutel live zetten**: commit `public/push-config.js` en `worker/wrangler.toml` en zet ze via `main` op Netlify. Daarna kun je het service-account-bestand uit je Downloads verwijderen.
+
+Logboek van de Worker bekijken: `npx wrangler tail` in de map `worker`. Testen: maak een reminder voor over 2 minuten.
+
+Opbouw: `public/schedule.js` (wanneer een reminder afgaat; gebruikt door app en Worker), `worker/src/index.js` (elke minuut), `worker/src/firestore.js` (Firestore via REST), `worker/src/webpush.js` (versleuteling en VAPID, getest met de testwaarden uit RFC 8291). In Firestore: `reminders/{id}` (met `uid`, `time`, `tz`, `repeat` en `nextAt`) en `users/{uid}/devices/{id}` (de push-abonnementen).
 
 ## Werkwijze (branches)
 

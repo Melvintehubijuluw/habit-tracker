@@ -3,3 +3,7 @@ node_modules/
 .claude/settings.local.json
 .DS_Store
 Thumbs.db
+.wrangler/
+# Firebase service account keys: never commit
+*firebase-adminsdk*.json
+service-account*.json

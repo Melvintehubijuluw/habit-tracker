@@ -1,0 +1,14 @@
+{
+  "name": "habit-tracker-reminders",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker die de reminders als push-notificaties verstuurt",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "deploy": "wrangler deploy",
+    "logs": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4.176.0"
+  }
+}

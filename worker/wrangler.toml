@@ -1,0 +1,18 @@
+# Cloudflare Worker that sends the reminders. Set up and deploy: see README ("Reminders").
+name = "habit-tracker-reminders"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Only the schedule, no web address needed.
+workers_dev = false
+
+[triggers]
+crons = ["* * * * *"] # every minute (UTC)
+
+[vars]
+VAPID_SUBJECT = "https://melvin-habit-tracker.netlify.app"
+# Filled in by setup.mjs; the same key is in public/push-config.js.
+VAPID_PUBLIC_KEY = ""
+
+[observability]
+enabled = true

@@ -1,11 +1,21 @@
 rules_version = '2';
 
-// Iedere gebruiker mag alleen zijn eigen habits lezen en schrijven.
-// Plak dit in de Firebase-console: Firestore Database → Rules → Publish.
+// Iedere gebruiker mag alleen zijn eigen gegevens lezen en schrijven.
+// Plak dit in de Firebase-console: Firestore → Rules → Publish.
+// De Cloudflare Worker die de reminders verstuurt, gebruikt een service account en valt buiten deze regels.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/habits/{habitId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /users/{uid}/devices/{deviceId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /reminders/{reminderId} {
+      allow read, delete: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow update: if request.auth != null && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
     }
   }
 }

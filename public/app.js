@@ -1,4 +1,8 @@
-import { initSync, pushDeletion, pushHabit, signIn, signOut, syncState } from './sync.js';
+import {
+  deleteReminder, deleteRemindersFor, enablePush, initSync, pushDeletion, pushHabit, pushState, reminderById,
+  remindersFor, remindersReady, renameReminders, saveReminder, signIn, signOut, syncState,
+} from './sync.js';
+import { WEEKDAYS, describeRepeat, isComplete, nextOccurrence, parseTime } from './schedule.js';
 
 const STORAGE_KEY = 'habit-tracker:habits:v1';
 const DELETED_KEY = 'habit-tracker:deleted:v1'; // { habitId: deletedAt }, so a deleted habit is not synced back
@@ -243,6 +247,7 @@ function saveHabit(habit) {
   habit.updatedAt = new Date().toISOString();
   storeHabits();
   pushHabit(habit);
+  renameReminders(habit.id, habitSummary(habit).habit);
 }
 
 function deleteHabit(habit) {
@@ -253,6 +258,7 @@ function deleteHabit(habit) {
   deleted[habit.id] = deletedAt;
   storeDeleted(deleted);
   pushDeletion(habit.id, deletedAt);
+  deleteRemindersFor(habit.id);
 }
 
 function createHabit() {
@@ -605,6 +611,8 @@ function renderHabit() {
 
       <div class="level-footer" id="level-footer">${footerHtml()}</div>
 
+      ${remindersSectionHtml()}
+
       <button type="button" class="delete-habit"${isDraft ? ' hidden' : ''}>Delete habit</button>
     </article>`;
 }
@@ -775,6 +783,8 @@ function renderFreeway() {
         </div>
       </section>
 
+      ${remindersSectionHtml()}
+
       <button type="button" class="delete-habit">Delete habit</button>
     </article>`;
 }
@@ -902,6 +912,16 @@ function handleAction(action) {
     signOut();
     return;
   }
+  if (action === 'enable-push') {
+    enablePush().then(updateReminders);
+    return;
+  }
+  if (action === 'delete-reminder') {
+    if (!reminderDraft || !confirm('Delete this reminder?')) return;
+    deleteReminder(reminderDraft.id);
+    leaveReminderForm();
+    return;
+  }
 
   const fw = current.freeway;
   if (action === 'refine') {
@@ -942,9 +962,14 @@ function handleAction(action) {
 // #/habit/<id>/setups            Level 4: all set up/refine sections
 // #/habit/<id>/reflections       Level 4: all reflection pages
 // #/habit/<id>/reflection/<pid>  Level 4: one reflection page
+// #/habit/<id>/reminder/<rid>    a reminder (new: <rid> = new)
 
 /** `keepPlace`: redraw after a sync without jumping to the top or another day. */
+let previousHash = ''; // the screen before this one
+let cameFrom = '';
+
 function route({ keepPlace = false } = {}) {
+  if (!keepPlace) cameFrom = previousHash;
   if (!editor.hidden) {
     editor.hidden = true;
     document.body.classList.remove('editor-open');
@@ -956,7 +981,7 @@ function route({ keepPlace = false } = {}) {
     followToday = true;
   }
 
-  const m = /^#\/habit\/([^/]+)(?:\/(level|setups|reflections|reflection)(?:\/([^/]+))?)?$/.exec(location.hash);
+  const m = /^#\/habit\/([^/]+)(?:\/(level|setups|reflections|reflection|reminder)(?:\/([^/]+))?)?$/.exec(location.hash);
   if (!m) {
     current = null;
     renderView = renderList;
@@ -975,7 +1000,10 @@ function route({ keepPlace = false } = {}) {
     const open = currentLevel(current);
     const view = m[2] ?? 'level';
 
-    if (view === 'level') {
+    if (view === 'reminder') {
+      openReminderForm(m[3]);
+      renderView = renderReminder;
+    } else if (view === 'level') {
       const wanted = m[3] ? Number(m[3]) - 1 : open;
       viewLevel = Number.isInteger(wanted) ? Math.min(Math.max(wanted, 0), open) : open;
       if (m[3] && viewLevel !== wanted) history.replaceState(null, '', levelHref(viewLevel));
@@ -1008,6 +1036,7 @@ function route({ keepPlace = false } = {}) {
   }
   renderView();
   if (!keepPlace) window.scrollTo(0, 0);
+  previousHash = location.hash;
 }
 
 /* ---------- Sync ---------- */
@@ -1084,6 +1113,297 @@ function refreshFromStore() {
   refreshPending = false;
   if (isDraft) return; // a new, unsaved habit: nothing to redraw
   route({ keepPlace: true });
+}
+
+/* ---------- Reminders ---------- */
+
+const BELL_SVG = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z" /><path d="M10.3 20.5a1.9 1.9 0 0 0 3.4 0" /></svg>';
+const FREQS = [
+  ['daily', 'Daily'],
+  ['weekly', 'Weekly'],
+  ['monthly', 'Monthly'],
+  ['weeks', 'Every few weeks'],
+];
+
+let reminderDraft = null; // the reminder being edited on the reminder screen
+let reminderDirty = false; // something was changed on that screen
+let reminderWanted = null; // id of the reminder to open once the reminders have loaded
+
+function isoWeekdayToday() {
+  return ((new Date().getDay() + 6) % 7) + 1;
+}
+
+/** "Today 08:00", "Tomorrow 08:00" or "Mon 21 Dec, 08:00" */
+function formatNext(date) {
+  if (!date) return '';
+  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const key = dayKey(date);
+  if (key === dayKey()) return `Today ${time}`;
+  if (key === addDays(dayKey(), 1)) return `Tomorrow ${time}`;
+  const day = date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  return `${day}, ${time}`;
+}
+
+function pushNoteHtml(hasReminders) {
+  switch (pushState()) {
+    case 'off':
+      return '<p class="rem-note">Push notifications are not set up for this app yet. You can already add reminders.</p>';
+    case 'unsupported':
+      return '<p class="rem-note">This browser can\'t show notifications. Reminders still go to your other devices.</p>';
+    case 'install':
+      return '<p class="rem-note">On iPhone or iPad: add this app to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.</p>';
+    case 'denied':
+      return '<p class="rem-note">Notifications are blocked for this app. Allow them in your browser or phone settings.</p>';
+    case 'ask':
+      return `
+        <div class="rem-push">
+          <button type="button" class="btn-sync" data-action="enable-push">${BELL_SVG}Turn on notifications on this device</button>
+          ${hasReminders ? '<span class="rem-note">Do this on every phone, tablet or computer where you want reminders.</span>' : ''}
+        </div>`;
+    default:
+      return `<p class="rem-note rem-on">${TICK_SVG}Notifications are on for this device.</p>`;
+  }
+}
+
+function remindersInnerHtml() {
+  const { status, user } = syncState();
+  const head = `
+    <div class="rem-head">
+      <h2 class="rem-title" id="reminders-title">${BELL_SVG}Reminders</h2>
+      ${user ? `<a class="btn-outline rem-add" href="#/habit/${current.id}/reminder/new">+ Add reminder</a>` : ''}
+    </div>`;
+  if (!user) {
+    return `${head}
+      <div class="sync-row">
+        <button type="button" class="btn-sync" data-action="sign-in">Sign in with Google</button>
+        <span class="rem-note">to get reminders for this habit on your phone, tablet or computer.</span>
+      </div>`;
+  }
+  if (!remindersReady()) return `${head}<p class="rem-note">${status === 'offline' ? 'Reminders load when you are online.' : 'Loading reminders…'}</p>`;
+
+  const list = remindersFor(current.id);
+  const rows = list.map((r) => `
+    <li>
+      <a class="rem-row" href="#/habit/${current.id}/reminder/${r.id}">
+        <span class="rem-time">${escapeHtml(r.time)}</span>
+        <span class="rem-main">
+          <span class="rem-repeat">${escapeHtml(describeRepeat(r.repeat))}</span>
+          <span class="rem-msg">${r.message ? escapeHtml(r.message) : '<span class="hint">No message</span>'}</span>
+        </span>
+        <span class="rem-next">${r.nextAt ? `Next: ${escapeHtml(formatNext(r.nextAt))}` : ''}</span>
+      </a>
+    </li>`).join('');
+  const body = list.length
+    ? `<ul class="rem-list">${rows}</ul>`
+    : '<p class="rem-note">No reminders yet. Add one to start the habit on time, or one to remind you to reflect.</p>';
+  return `${head}${body}${pushNoteHtml(list.length > 0)}`;
+}
+
+function remindersSectionHtml() {
+  if (isDraft) return '';
+  const { status } = syncState();
+  if (status === 'off' || status === 'loading' || status === 'unavailable') return '';
+  return `<section class="reminders" id="reminders" aria-labelledby="reminders-title">${remindersInnerHtml()}</section>`;
+}
+
+function updateReminders() {
+  if (renderView === renderReminder) {
+    if (reminderWanted && remindersReady()) {
+      const found = reminderById(reminderWanted);
+      if (!found) {
+        location.replace(`#/habit/${current.id}`);
+        return;
+      }
+      openReminderForm(reminderWanted);
+      renderView();
+    }
+    return;
+  }
+  const el = document.getElementById('reminders');
+  if (el) el.innerHTML = remindersInnerHtml();
+  else if (current && editor.hidden && (renderView === renderHabit || renderView === renderFreeway) && remindersSectionHtml()) renderView();
+}
+
+function onSyncChange() {
+  updateSyncBar();
+  updateReminders();
+}
+
+function openReminderForm(id) {
+  reminderDirty = false;
+  reminderWanted = null;
+  const today = dayKey();
+  const base = {
+    id: makeId(),
+    habitId: current.id,
+    message: '',
+    time: '08:00',
+    createdAt: null,
+    repeat: { freq: 'daily', days: [isoWeekdayToday()], dates: [new Date().getDate()], interval: 4, start: today },
+  };
+  if (!id || id === 'new') {
+    reminderDraft = base;
+    return;
+  }
+  const saved = reminderById(id);
+  if (!saved) {
+    reminderDraft = null;
+    reminderWanted = id;
+    return;
+  }
+  reminderDraft = {
+    ...base,
+    id: saved.id,
+    message: saved.message ?? '',
+    time: saved.time ?? base.time,
+    createdAt: saved.createdAt ?? null,
+    repeat: { ...base.repeat, ...saved.repeat },
+  };
+}
+
+function weekdayChipsHtml(days) {
+  return `<div class="chips" role="group" aria-label="Days">${WEEKDAYS.map((name, i) => `
+    <label class="chip"><input type="checkbox" name="rf-day" value="${i + 1}"${days.includes(i + 1) ? ' checked' : ''}><span>${name}</span></label>`).join('')}
+  </div>`;
+}
+
+function repeatDetailsHtml() {
+  const r = reminderDraft.repeat;
+  if (r.freq === 'weekly') {
+    return `<p class="rf-sub">On</p>${weekdayChipsHtml(r.days)}`;
+  }
+  if (r.freq === 'monthly') {
+    const dates = Array.from({ length: 31 }, (_, i) => i + 1).map((d) => `
+      <label class="chip date"><input type="checkbox" name="rf-date" value="${d}"${r.dates.includes(d) ? ' checked' : ''}><span>${d}</span></label>`).join('');
+    return `
+      <p class="rf-sub">On these days of the month</p>
+      <div class="chips dates" role="group" aria-label="Days of the month">${dates}</div>
+      <p class="rem-note">In shorter months, the 29th, 30th and 31st fall on the last day of the month.</p>`;
+  }
+  if (r.freq === 'weeks') {
+    return `
+      <p class="rf-sub rf-inline">Every <input type="number" id="rf-interval" min="2" max="52" inputmode="numeric" value="${r.interval}" aria-label="Number of weeks"> weeks, on</p>
+      ${weekdayChipsHtml(r.days)}
+      <label class="rf-sub rf-inline">Starting the week of <input type="date" id="rf-start" value="${escapeHtml(r.start)}"></label>`;
+  }
+  return '';
+}
+
+function cleanRepeat(r) {
+  if (r.freq === 'weekly') return { freq: 'weekly', days: [...r.days].sort((a, b) => a - b) };
+  if (r.freq === 'monthly') return { freq: 'monthly', dates: [...r.dates].sort((a, b) => a - b) };
+  if (r.freq === 'weeks') return { freq: 'weeks', interval: r.interval, days: [...r.days].sort((a, b) => a - b), start: r.start };
+  return { freq: 'daily' };
+}
+
+function draftPreview() {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const repeat = cleanRepeat(reminderDraft.repeat);
+  if (!parseTime(reminderDraft.time)) return 'Choose a time.';
+  if (!isComplete(repeat)) return reminderDraft.repeat.freq === 'monthly' ? 'Choose at least one day of the month.' : 'Choose at least one day.';
+  const next = nextOccurrence({ time: reminderDraft.time, tz, repeat });
+  return next ? `${describeRepeat(repeat)} at ${reminderDraft.time}. Next: ${formatNext(next)}.` : '';
+}
+
+function renderReminder() {
+  const name = habitSummary(current).habit;
+  const back = backLink(`#/habit/${current.id}`, name ? escapeHtml(name) : 'Habit');
+  if (!reminderDraft) {
+    document.title = 'Reminder';
+    app.innerHTML = `<article class="page sub-page reminder-page">${back}<p class="rem-note">${syncState().user ? 'Loading reminder…' : 'Sign in on the overview to see your reminders.'}</p></article>`;
+    return;
+  }
+  const isNew = !reminderById(reminderDraft.id);
+  document.title = isNew ? 'New reminder' : 'Reminder';
+  const r = reminderDraft.repeat;
+  app.innerHTML = `
+    <article class="page sub-page reminder-page">
+      ${back}
+      <header class="list-head">
+        <div>
+          <h1>${isNew ? 'New reminder' : 'Reminder'}</h1>
+          <p class="list-sub">${name ? `For: ${escapeHtml(name)}` : 'For this habit'}</p>
+        </div>
+      </header>
+      <form class="reminder-form" id="reminder-form" novalidate>
+        <label class="rf-field">
+          <span class="rf-label">Message</span>
+          <textarea id="rf-message" rows="3" maxlength="300" placeholder="Something that motivates you, e.g. “Small steps, every day!”">${escapeHtml(reminderDraft.message)}</textarea>
+        </label>
+        <label class="rf-field rf-time">
+          <span class="rf-label">Time</span>
+          <input type="time" id="rf-time" value="${escapeHtml(reminderDraft.time)}" required>
+        </label>
+        <fieldset class="rf-field">
+          <legend class="rf-label">Repeat</legend>
+          <div class="segmented">${FREQS.map(([value, label]) => `
+            <label><input type="radio" name="rf-freq" value="${value}"${r.freq === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}
+          </div>
+          <div class="rf-details" id="rf-details">${repeatDetailsHtml()}</div>
+        </fieldset>
+        <p class="rf-next" id="rf-next" aria-live="polite">${escapeHtml(draftPreview())}</p>
+        <div class="rf-actions">
+          <button type="submit" class="editor-save rf-save">Save reminder</button>
+          ${isNew ? '' : '<button type="button" class="link-quiet" data-action="delete-reminder">Delete reminder</button>'}
+        </div>
+      </form>
+    </article>`;
+}
+
+/** Reads the form into reminderDraft; redraws the day/date choices when the repeat type changed. */
+function readReminderForm(target) {
+  const form = document.getElementById('reminder-form');
+  if (!form || !reminderDraft) return;
+  const r = reminderDraft.repeat;
+  reminderDraft.message = form.querySelector('#rf-message').value;
+  reminderDraft.time = form.querySelector('#rf-time').value;
+  const freq = form.querySelector('input[name="rf-freq"]:checked')?.value ?? 'daily';
+  if (form.querySelector('input[name="rf-day"]')) r.days = [...form.querySelectorAll('input[name="rf-day"]:checked')].map((i) => Number(i.value));
+  if (form.querySelector('input[name="rf-date"]')) r.dates = [...form.querySelectorAll('input[name="rf-date"]:checked')].map((i) => Number(i.value));
+  const interval = Number(form.querySelector('#rf-interval')?.value);
+  if (interval) r.interval = Math.min(52, Math.max(2, Math.round(interval)));
+  const start = form.querySelector('#rf-start')?.value;
+  if (start) r.start = start;
+  reminderDirty = true;
+  document.getElementById('rf-next').classList.remove('rf-error');
+  if (freq !== r.freq) {
+    r.freq = freq;
+    if (freq === 'weeks' && r.interval < 2) r.interval = 4;
+    document.getElementById('rf-details').innerHTML = repeatDetailsHtml();
+  }
+  if (target?.id === 'rf-interval' && target.value && Number(target.value) !== r.interval && document.activeElement !== target) target.value = r.interval;
+  document.getElementById('rf-next').textContent = draftPreview();
+}
+
+function leaveReminderForm() {
+  reminderDirty = false;
+  if (cameFrom.startsWith(`#/habit/${current.id}`) && !cameFrom.includes('/reminder/')) history.back();
+  else location.replace(`#/habit/${current.id}`);
+}
+
+function submitReminderForm() {
+  readReminderForm();
+  const repeat = cleanRepeat(reminderDraft.repeat);
+  if (!parseTime(reminderDraft.time) || !isComplete(repeat)) {
+    document.getElementById('rf-next').textContent = draftPreview();
+    document.getElementById('rf-next').classList.add('rf-error');
+    return;
+  }
+  try {
+    saveReminder({
+      id: reminderDraft.id,
+      habitId: current.id,
+      habitName: habitSummary(current).habit,
+      message: reminderDraft.message.trim(),
+      time: reminderDraft.time,
+      repeat,
+      createdAt: reminderDraft.createdAt,
+    });
+  } catch (err) {
+    document.getElementById('rf-next').textContent = err.message;
+    return;
+  }
+  leaveReminderForm();
 }
 
 /* ---------- Fullscreen editor ---------- */
@@ -1276,6 +1596,20 @@ app.addEventListener('click', (e) => {
   if (row && !e.target.closest('a')) location.hash = row.dataset.href;
 });
 
+app.addEventListener('input', (e) => {
+  if (e.target.closest('#reminder-form')) readReminderForm(e.target);
+});
+
+app.addEventListener('change', (e) => {
+  if (e.target.closest('#reminder-form')) readReminderForm(e.target);
+});
+
+app.addEventListener('submit', (e) => {
+  if (e.target.id !== 'reminder-form') return;
+  e.preventDefault();
+  submitReminderForm();
+});
+
 document.getElementById('editor-save').addEventListener('click', saveEditor);
 document.getElementById('editor-cancel').addEventListener('click', closeEditor);
 
@@ -1318,7 +1652,7 @@ window.addEventListener('storage', (e) => {
 
 route();
 
-initSync({ getLocal: localRecords, applyRemote, onChange: updateSyncBar });
+initSync({ getLocal: localRecords, applyRemote, onChange: onSyncChange, onReminders: updateReminders });
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {

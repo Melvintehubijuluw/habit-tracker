@@ -8,6 +8,13 @@ PWA naar een habit-boek (Level 1–3 en Level 4 "Freeway"). Statisch: de app sta
 - Elke wijziging aan een habit loopt via `saveHabit()` / `deleteHabit()` in `app.js`, zodat hij ook naar Firestore gaat. Zet `updatedAt` niet op een andere manier.
 - Samenvoegen staat in `public/merge.js`. Draai `npm test` na wijzigingen daaraan.
 
+## Reminders
+
+- Reminders staan alleen in Firestore (`reminders/{id}`, met `uid`), niet in localStorage; ze werken dus alleen na inloggen. Opslaan via `saveReminder()` in `sync.js`, dat ook `nextAt` berekent.
+- `public/schedule.js` wordt gedeeld door de app en de Cloudflare Worker (`worker/`). Draai `npm test` na wijzigingen aan `schedule.js` of `worker/src/`.
+- De Worker zet de gebruiker zelf online (`worker/setup.mjs`). Geheimen (service-account-sleutel, privé VAPID-sleutel) staan alleen als Cloudflare-secrets, nooit in de repository.
+- Houd de regels in `firestore.rules` en in stap 4 van de README gelijk.
+
 ## Branches en deploy
 
 - Werk altijd op de branch **`development`** en push daarheen.
