@@ -57,7 +57,20 @@ Eenmalig instellen (gratis Spark-abonnement). Menu-namen volgens de Firebase-doc
    - Vraagt de console om een editie, kies dan **Standard edition**.
    - Kies een Europese locatie, bijvoorbeeld `europe-west4` (Nederland) of `eur3`. Dit kan later niet meer veranderen.
    - Kies **Production mode** (niet Test mode: dan kan iedereen je data lezen) en klik op **Create**.
-   - Open de tab **Rules**, vervang de inhoud door die van `firestore.rules` en klik op **Publish**.
+   - Open in Firestore de tab **Rules**. Daar staat een tekstvak met de huidige regels. Selecteer alles in dat tekstvak, verwijder het en plak deze regels ervoor in de plaats (dezelfde tekst staat in het bestand `firestore.rules` in deze repository):
+
+     ```
+     rules_version = '2';
+     service cloud.firestore {
+       match /databases/{database}/documents {
+         match /users/{uid}/habits/{habitId} {
+           allow read, write: if request.auth != null && request.auth.uid == uid;
+         }
+       }
+     }
+     ```
+
+     Klik daarna op **Publish**. Deze regels betekenen: alleen wie is ingelogd mag habits lezen en schrijven, en alleen die van zichzelf.
 5. **Netlify-adres toestaan**
    - **Security → Authentication** → tab **Settings** → **Authorized domains** → **Add domain**: vul je Netlify-adres in (bijvoorbeeld `melvin-habits.netlify.app`). `localhost` staat er al.
 
