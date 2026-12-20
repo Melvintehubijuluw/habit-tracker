@@ -6,6 +6,9 @@ const SHELL = [
   './index.html',
   './styles.css',
   './app.js',
+  './sync.js',
+  './merge.js',
+  './firebase-config.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -20,9 +23,27 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// The Firebase files have the version in their address and never change: from the cache when we have them,
+// so sync can start without a connection too.
+const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/';
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET') return;
+
+  if (request.url.startsWith(FIREBASE_SDK)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    })());
+    return;
+  }
+
+  if (new URL(request.url).origin !== self.location.origin) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);

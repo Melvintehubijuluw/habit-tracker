@@ -1,6 +1,7 @@
-'use strict';
+import { initSync, pushDeletion, pushHabit, signIn, signOut, syncState } from './sync.js';
 
 const STORAGE_KEY = 'habit-tracker:habits:v1';
+const DELETED_KEY = 'habit-tracker:deleted:v1'; // { habitId: deletedAt }, so a deleted habit is not synced back
 const DAYS = 3;
 const MAX_STEPS = 4;
 
@@ -197,10 +198,11 @@ function normalizeHabit(raw) {
       reflections: raw.reflections,
     }];
   }
+  const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString();
   return {
     id: String(raw.id ?? makeId()),
-    createdAt: raw.createdAt ?? new Date().toISOString(),
-    updatedAt: raw.updatedAt,
+    createdAt,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : createdAt,
     levels: LEVELS.map((cfg, i) => shapeLevel(levels[i], cfg)),
     freeway: shapeFreeway(raw.freeway),
   };
@@ -217,6 +219,40 @@ function loadHabits() {
 
 function storeHabits() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
+}
+
+function loadDeleted() {
+  try {
+    const data = JSON.parse(localStorage.getItem(DELETED_KEY));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch {
+    return {};
+  }
+}
+
+function storeDeleted(deleted) {
+  localStorage.setItem(DELETED_KEY, JSON.stringify(deleted));
+}
+
+function sortHabits() {
+  habits.sort((a, b) => (b.createdAt > a.createdAt ? 1 : b.createdAt < a.createdAt ? -1 : 0));
+}
+
+/** Saves a changed habit on this device and sends it to the cloud. */
+function saveHabit(habit) {
+  habit.updatedAt = new Date().toISOString();
+  storeHabits();
+  pushHabit(habit);
+}
+
+function deleteHabit(habit) {
+  const deletedAt = new Date().toISOString();
+  habits = habits.filter((h) => h.id !== habit.id);
+  storeHabits();
+  const deleted = loadDeleted();
+  deleted[habit.id] = deletedAt;
+  storeDeleted(deleted);
+  pushDeletion(habit.id, deletedAt);
 }
 
 function createHabit() {
@@ -362,8 +398,7 @@ function persistCurrent() {
     habits.unshift(current);
     isDraft = false;
   }
-  current.updatedAt = new Date().toISOString();
-  storeHabits();
+  saveHabit(current);
   const del = app.querySelector('.delete-habit');
   if (del) del.hidden = false;
 }
@@ -462,6 +497,7 @@ function renderList() {
         </div>
         <a class="btn-add" href="#/habit/new"><span aria-hidden="true">+</span> Add habit</a>
       </header>
+      <div class="sync-bar" id="sync-bar" aria-live="polite">${syncBarHtml()}</div>
       ${body}
     </article>`;
 }
@@ -858,6 +894,15 @@ function refreshTrack(focusSelector) {
 }
 
 function handleAction(action) {
+  if (action === 'sign-in') {
+    signIn();
+    return;
+  }
+  if (action === 'sign-out') {
+    signOut();
+    return;
+  }
+
   const fw = current.freeway;
   if (action === 'refine') {
     // A new version of the set up, starting as a copy of the current one.
@@ -898,15 +943,18 @@ function handleAction(action) {
 // #/habit/<id>/reflections       Level 4: all reflection pages
 // #/habit/<id>/reflection/<pid>  Level 4: one reflection page
 
-function route() {
+/** `keepPlace`: redraw after a sync without jumping to the top or another day. */
+function route({ keepPlace = false } = {}) {
   if (!editor.hidden) {
     editor.hidden = true;
     document.body.classList.remove('editor-open');
     editorKey = null;
     editorField = null;
   }
-  trackDay = dayKey();
-  followToday = true;
+  if (!keepPlace) {
+    trackDay = dayKey();
+    followToday = true;
+  }
 
   const m = /^#\/habit\/([^/]+)(?:\/(level|setups|reflections|reflection)(?:\/([^/]+))?)?$/.exec(location.hash);
   if (!m) {
@@ -932,7 +980,7 @@ function route() {
       viewLevel = Number.isInteger(wanted) ? Math.min(Math.max(wanted, 0), open) : open;
       if (m[3] && viewLevel !== wanted) history.replaceState(null, '', levelHref(viewLevel));
       if (viewLevel === FREEWAY) {
-        if (ensureFreeway(current)) storeHabits();
+        if (ensureFreeway(current)) saveHabit(current);
         renderView = renderFreeway;
       } else {
         renderView = renderHabit;
@@ -942,7 +990,7 @@ function route() {
         location.replace(`#/habit/${current.id}`);
         return;
       }
-      if (ensureFreeway(current)) storeHabits();
+      if (ensureFreeway(current)) saveHabit(current);
       viewLevel = FREEWAY;
       if (view === 'setups') {
         renderView = renderSetups;
@@ -959,7 +1007,83 @@ function route() {
     }
   }
   renderView();
-  window.scrollTo(0, 0);
+  if (!keepPlace) window.scrollTo(0, 0);
+}
+
+/* ---------- Sync ---------- */
+
+let refreshPending = false; // remote changes arrived while the editor was open
+
+const SYNC_LABELS = {
+  connecting: 'Connecting…',
+  synced: 'Synced',
+  pending: 'Saving…',
+  offline: 'Offline: changes sync later',
+  error: 'Sync problem',
+};
+
+function syncBarHtml() {
+  const { status, user, errorMessage } = syncState();
+  if (status === 'off' || status === 'loading') return '';
+  if (status === 'unavailable') {
+    return '<p class="sync-note">Sync is not available offline right now. Your habits are saved on this device.</p>';
+  }
+  const error = status === 'error' ? `<p class="sync-error">${escapeHtml(errorMessage)}</p>` : '';
+  if (!user) {
+    return `
+      <div class="sync-row">
+        <button type="button" class="btn-sync" data-action="sign-in">Sign in with Google to sync</button>
+        <span class="sync-note">Your habits are only on this device now.</span>
+      </div>${error}`;
+  }
+  return `
+    <div class="sync-row">
+      <span class="sync-status ${status}"><span class="sync-dot" aria-hidden="true"></span>${SYNC_LABELS[status] ?? ''}</span>
+      <span class="sync-user">${escapeHtml(user.name)}</span>
+      <button type="button" class="link-quiet" data-action="sign-out">Sign out</button>
+    </div>${error}`;
+}
+
+function updateSyncBar() {
+  const el = document.getElementById('sync-bar');
+  if (el) el.innerHTML = syncBarHtml();
+}
+
+/** This device's habits and deletions, as records for planMerge(). */
+function localRecords() {
+  const records = habits.map((h) => ({ id: h.id, updatedAt: h.updatedAt, habit: h }));
+  for (const [id, updatedAt] of Object.entries(loadDeleted())) {
+    if (!habits.some((h) => h.id === id)) records.push({ id, updatedAt, deleted: true });
+  }
+  return records;
+}
+
+/** Takes in changes from another device. */
+function applyRemote({ upserts, deletes }) {
+  const deleted = loadDeleted();
+  for (const raw of upserts) {
+    const habit = normalizeHabit(raw);
+    const i = habits.findIndex((h) => h.id === habit.id);
+    if (i === -1) habits.push(habit);
+    else habits[i] = habit;
+    delete deleted[habit.id];
+  }
+  for (const { id, updatedAt } of deletes) {
+    habits = habits.filter((h) => h.id !== id);
+    deleted[id] = updatedAt;
+  }
+  sortHabits();
+  storeHabits();
+  storeDeleted(deleted);
+
+  if (editorKey) refreshPending = true;
+  else refreshFromStore();
+}
+
+function refreshFromStore() {
+  refreshPending = false;
+  if (isDraft) return; // a new, unsaved habit: nothing to redraw
+  route({ keepPlace: true });
 }
 
 /* ---------- Fullscreen editor ---------- */
@@ -1078,6 +1202,7 @@ function hideEditor() {
   editorKey = null;
   editorField = null;
   syncUrl();
+  if (refreshPending) refreshFromStore();
   app.querySelector(`[data-field="${key}"]`)?.focus({ preventScroll: true });
 }
 
@@ -1141,8 +1266,7 @@ app.addEventListener('click', (e) => {
   if (e.target.closest('.delete-habit')) {
     const name = habitSummary(current).habit || 'this habit';
     if (confirm(`Delete "${name}"?`)) {
-      habits = habits.filter((h) => h.id !== current.id);
-      storeHabits();
+      deleteHabit(current);
       location.hash = '#/';
     }
     return;
@@ -1193,6 +1317,8 @@ window.addEventListener('storage', (e) => {
 });
 
 route();
+
+initSync({ getLocal: localRecords, applyRemote, onChange: updateSyncBar });
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   window.addEventListener('load', () => {

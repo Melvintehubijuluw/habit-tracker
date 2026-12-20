@@ -31,7 +31,23 @@ Open daarna http://localhost:5173/. Geen dependencies nodig, alleen Node.
 - `dev-server.mjs`: klein lokaal servertje voor `public/`.
 - `scripts/make-icons.mjs`: tekent de app-iconen (`npm run icons`).
 
-De habits worden op het apparaat zelf bewaard (localStorage). Telefoon en tablet hebben dus elk hun eigen lijst.
+De habits worden op het apparaat zelf bewaard (localStorage) en, na inloggen met Google, gesynchroniseerd via Firebase (zie hieronder).
+
+## Synchroniseren tussen apparaten (Firebase)
+
+De habits staan altijd op het apparaat zelf (localStorage), zodat de app offline werkt. Met een Firebase-project en inloggen met Google worden ze daarnaast in Firestore bewaard en gesynchroniseerd tussen telefoon, tablet en desktop. Per habit wint de nieuwste versie; een verwijderde habit komt niet terug van een ander apparaat. Zonder config (`firebaseConfig = null`) werkt de app alleen lokaal.
+
+Eenmalig instellen (gratis Spark-abonnement):
+
+1. Ga naar console.firebase.google.com → **Create a project** (Google Analytics mag uit).
+2. **Build → Authentication → Get started → Sign-in method → Google** → inschakelen en opslaan.
+3. **Build → Firestore Database → Create database**: kies een Europese locatie (bijvoorbeeld `eur3`) en start in **production mode**. Plak daarna bij **Rules** de inhoud van `firestore.rules` en klik op **Publish**.
+4. **Project settings (tandwiel) → General → Your apps → Web (`</>`)**: registreer een app (zonder Firebase Hosting) en kopieer het `firebaseConfig`-object naar `public/firebase-config.js`.
+5. **Authentication → Settings → Authorized domains**: voeg het Netlify-adres toe (bijvoorbeeld `melvin-habits.netlify.app`). `localhost` staat er al.
+
+Daarna verschijnt in het overzicht de knop "Sign in with Google to sync". Log op elk apparaat in met hetzelfde Google-account. De habits die al op een apparaat stonden, gaan bij de eerste keer inloggen mee naar de cloud.
+
+Opbouw: `public/sync.js` (inloggen en Firestore), `public/merge.js` (samenvoegen, getest met `npm test`). In Firestore: `users/{uid}/habits/{habitId}` met `updatedAt`, `deleted` en `data` (de habit als JSON).
 
 ## Werkwijze (branches)
 

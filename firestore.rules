@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// Iedere gebruiker mag alleen zijn eigen habits lezen en schrijven.
+// Plak dit in de Firebase-console: Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/habits/{habitId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

@@ -473,6 +473,65 @@ button { font: inherit; color: inherit; }
 .btn-add:active,
 .btn-add:focus-visible { background: var(--accent); outline: none; }
 
+/* Sync */
+
+.sync-bar:empty { display: none; }
+
+.sync-bar { margin-top: 1.1rem; }
+
+.sync-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+
+.btn-sync {
+  min-height: 44px;
+  padding: .45rem 1.1rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  font-size: .9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-sync:active { background: var(--accent-soft); }
+
+.sync-note { color: var(--muted); font-size: .88rem; }
+p.sync-note { margin: 0; }
+
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.sync-dot {
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  background: var(--hint);
+}
+
+.sync-status.synced .sync-dot { background: #3f8f5a; }
+.sync-status.pending .sync-dot,
+.sync-status.connecting .sync-dot { background: #e0a43a; }
+.sync-status.error { color: var(--accent-ink); }
+.sync-status.error .sync-dot { background: var(--accent); }
+
+.sync-user { color: var(--muted); font-size: .88rem; }
+.sync-row .link-quiet { margin-top: 0; }
+
+.sync-error {
+  margin: .4rem 0 0;
+  color: var(--accent-ink);
+  font-size: .88rem;
+}
+
 .habit-table {
   width: 100%;
   margin-top: clamp(28px, 6vw, 48px);
