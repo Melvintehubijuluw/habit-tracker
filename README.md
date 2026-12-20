@@ -33,6 +33,13 @@ Open daarna http://localhost:5173/. Geen dependencies nodig, alleen Node.
 
 De habits worden op het apparaat zelf bewaard (localStorage). Telefoon en tablet hebben dus elk hun eigen lijst.
 
+## Werkwijze (branches)
+
+- **`development`**: hier wordt gewerkt. Pushen naar deze branch zet niets online.
+- **`main`**: de productiebranch. Alleen wat naar `main` gaat, wordt op Netlify live gezet (elke productie-deploy kost 15 van de 300 gratis credits per maand).
+- Live zetten: `development` samenvoegen in `main` en `main` pushen. Verzamel wijzigingen liever in één keer.
+- Netlify: laat bij **Branch deploys** de instelling op "Deploy only the production branch" staan, zodat `development` niet wordt gebouwd.
+
 ## Op de tablet installeren
 
 Een PWA kun je alleen echt installeren als hij via **https** draait. De app staat op Netlify, gekoppeld aan deze GitHub-repository: elke push naar `main` zet automatisch een nieuwe versie online. De instellingen staan in `netlify.toml` (publiceert `public/`, geen build-stap). Open de link in Chrome op de tablet en kies in het menu **App installeren** of **Toevoegen aan startscherm**.
